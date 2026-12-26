@@ -8,10 +8,11 @@ compile_commands.json
 # Stan: keep sources and data, ignore BridgeStan build products
 stan/*
 !stan/*.stan
-# !stan/*.json
+!stan/*.json
 
 # Experiment output
-output/
+output/*
+!output/*.md
 experiments/output/
 *.h5
 

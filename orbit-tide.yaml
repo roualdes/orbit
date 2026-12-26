@@ -24,7 +24,7 @@ metadata:
 spec:
   completionMode: Indexed
   completions: 114                    # = jq length of the jobs file
-  parallelism: 16
+  parallelism: 32
   backoffLimitPerIndex: 3
   activeDeadlineSeconds: 604800
   ttlSecondsAfterFinished: 604800
