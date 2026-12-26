@@ -1,0 +1,6 @@
+foreach(name stan apogee)
+  add_executable(${name}-example ${name}.cpp)
+  set_target_properties(${name}-example PROPERTIES OUTPUT_NAME ${name})
+  target_link_libraries(${name}-example PRIVATE orbit CLI11::CLI11)
+  target_compile_options(${name}-example PRIVATE -Wall -Wextra)
+endforeach()

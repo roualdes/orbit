@@ -1,0 +1,20 @@
+# Local build products: a macOS CMake cache or model library would break, or
+# silently replace, the ones built in the image.
+build/
+build-*/
+install/
+stan/*_model.so
+stan/*.o
+stan/*.hpp
+
+# Results and reference chains (output/reference/ holds about 800 MB of draws).
+output/
+*.h5
+
+.git/
+.jj/
+.venv/
+__pycache__/
+.DS_Store
+*.pdf
+posteriordb/

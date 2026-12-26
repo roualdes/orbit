@@ -1,0 +1,186 @@
+# Reference moments on TIDE (Nautilus, namespace csuchico-roualdes): long
+# runs of Stan's NUTS (orbit-reference run) for models with no
+# reference/<model>.json. One pod per model, its chains running as parallel
+# processes; the pod combines them and uploads
+#   s3://csuc-roualdes-tide-s3/<s3-prefix>/<model>.json        the reference
+#   s3://csuc-roualdes-tide-s3/<s3-prefix>/logs/<model>/       chain settings, logs
+# Draws stay in the pod and are deleted. Uses its own ConfigMap,
+# orbit-reference-config, so it can run beside an orbit-tide.yaml job.
+#
+# Per run (K = kubectl --context nautilus -n csuchico-roualdes), after a pilot
+# of the set has run (orbit-tide.yaml with config-<set>-pilot.json) and its
+# metrics are local, e.g.
+#   rclone copy tide:csuc-roualdes-tide-s3/orbit/<pilot-run> output/<set>-pilot \
+#     --include '*_metrics.json'
+#   python3 experiments/make_config_posteriordb.py --set <set> references output/<set>-pilot
+#   K create configmap orbit-reference-config \
+#     --from-file=jobs.json=experiments/config-<set>-references.json \
+#     --from-literal=s3-prefix=orbit/<new-run-name> \
+#     --dry-run=client -o yaml | K apply -f -
+#   set completions below to `jq length experiments/config-<set>-references.json`
+#   K apply -f orbit-reference-tide.yaml
+# When it finishes, bring the references home and check them:
+#   rclone copy tide:csuc-roualdes-tide-s3/orbit/<new-run-name> reference \
+#     --max-depth 1 --include '*.json'
+#   python3 reference/check_posteriordb.py posteriordb/posterior_database
+# A model that failed has logs but no <model>.json.
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: orbit-reference
+  labels:
+    app.kubernetes.io/name: orbit
+    app.kubernetes.io/component: reference
+spec:
+  completionMode: Indexed
+  completions: 1                    # = jq length of the jobs file
+  parallelism: 16                   # x 8 cores per pod
+  backoffLimitPerIndex: 3
+  activeDeadlineSeconds: 604800
+  ttlSecondsAfterFinished: 604800
+  # opportunistic pods can be evicted for higher-priority work; that
+  # restarts the index (from its first draw) without using up its
+  # backoffLimitPerIndex. The config caps pods at --max-hours (12 by
+  # default) to bound what an eviction costs.
+  podFailurePolicy:
+    rules:
+      - action: Ignore
+        onPodConditions:
+          - type: DisruptionTarget
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orbit
+        app.kubernetes.io/component: reference
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+
+      priorityClassName: opportunistic      # CPU-only nodes
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+
+      # As in orbit-tide.yaml: TIDE nodes without NVIDIA GPUs, with the CPU
+      # features the image is built for (-march=x86-64-v3).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nautilus.io/csu-tide
+                    operator: Exists
+                  - key: feature.node.kubernetes.io/pci-10de.present
+                    operator: NotIn
+                    values:
+                      - "true"
+                  - key: feature.node.kubernetes.io/cpu-cpuid.AVX2
+                    operator: In
+                    values:
+                      - "true"
+                  - key: feature.node.kubernetes.io/cpu-cpuid.FMA3
+                    operator: In
+                    values:
+                      - "true"
+
+      tolerations:
+        - key: nautilus.io/reservation
+          operator: Equal
+          value: csu-tide
+          effect: NoSchedule
+
+      containers:
+        - name: orbit-reference
+          image: ghcr.io/roualdes/orbit:tide
+          imagePullPolicy: Always
+          command:
+            - /usr/local/bin/orbit-reference
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+
+          # One core per chain (8 by default, the config's "chains"). The
+          # chains write their kept draws to scratch, and combine then holds
+          # them all in memory: the references step prints the most any model
+          # holds ("most draws held", at most --max-memory-mb, 2 GB by
+          # default). Raise memory and scratch together if you raise that.
+          resources:
+            requests:
+              cpu: "8"
+              memory: 4Gi
+              ephemeral-storage: 4Gi
+            limits:
+              cpu: "8"
+              memory: 4Gi
+              ephemeral-storage: 4Gi
+
+          env:
+            - name: TIDE_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: orbit-s3
+                  key: access-key
+
+            - name: TIDE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: orbit-s3
+                  key: secret-key
+
+            - name: S3_PREFIX
+              valueFrom:
+                configMapKeyRef:
+                  name: orbit-reference-config
+                  key: s3-prefix
+
+            - name: JOB_COMPLETION_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['batch.kubernetes.io/job-completion-index']
+
+          # --s3-endpoint defaults to TIDE's in-cluster gateway
+          # (rook-ceph-rgw-tide.rook-tide, plain HTTP).
+          args:
+            - run
+            - --config
+            - /config/jobs.json
+            - --index
+            - "$(JOB_COMPLETION_INDEX)"
+            - --work-dir
+            - /app/orbit/output
+            - --s3-bucket
+            - csuc-roualdes-tide-s3
+            - --s3-prefix
+            - "$(S3_PREFIX)"
+
+          volumeMounts:
+            - name: job-config
+              mountPath: /config
+              readOnly: true
+
+            - name: scratch
+              mountPath: /app/orbit/output
+
+      volumes:
+        - name: job-config
+          configMap:
+            name: orbit-reference-config
+            items:
+              - key: jobs.json
+                path: jobs.json
+
+        - name: scratch
+          emptyDir:
+            sizeLimit: 4Gi

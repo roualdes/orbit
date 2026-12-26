@@ -1,0 +1,169 @@
+# orbit-experiment jobs on TIDE (Nautilus, namespace csuchico-roualdes).
+# Adapted from klhr-tide.yaml. One pod per entry of the jobs.json ConfigMap.
+# Each pod writes to a scratch emptyDir and uploads its files to
+# s3://csuc-roualdes-tide-s3/<s3-prefix>/<index>/, the layout
+# experiments/overview.py reads once downloaded.
+#
+# Per run (K = kubectl --context nautilus -n csuchico-roualdes):
+#   python3 experiments/make_config_posteriordb.py --set <set> tide <pilot-dir>
+#   K create configmap orbit-job-config \
+#     --from-file=jobs.json=experiments/config-<set>-tide.json \
+#     --from-literal=s3-prefix=orbit/<new-run-name> \
+#     --dry-run=client -o yaml | K apply -f -
+#   set completions below to `jq length experiments/config-<set>-tide.json`
+#   K apply -f orbit-tide.yaml
+# A new s3-prefix for every run keeps runs from overwriting each other. The
+# secret orbit-s3 holds the keys access-key and secret-key, as klhr-s3 does.
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: orbit-tide
+  labels:
+    app.kubernetes.io/name: orbit
+spec:
+  completionMode: Indexed
+  completions: 114                    # = jq length of the jobs file
+  parallelism: 16
+  backoffLimitPerIndex: 3
+  activeDeadlineSeconds: 604800
+  ttlSecondsAfterFinished: 604800
+  # opportunistic pods can be evicted for higher-priority work; that
+  # restarts the index without using up its backoffLimitPerIndex.
+  podFailurePolicy:
+    rules:
+      - action: Ignore
+        onPodConditions:
+          - type: DisruptionTarget
+
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orbit
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+
+      priorityClassName: opportunistic      # CPU-only nodes
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+
+      # TIDE nodes without NVIDIA GPUs, with the CPU features the image is
+      # built for (-march=x86-64-v3; every TIDE node had them on 2026-12-25).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nautilus.io/csu-tide
+                    operator: Exists
+                  - key: feature.node.kubernetes.io/pci-10de.present
+                    operator: NotIn
+                    values:
+                      - "true"
+                  - key: feature.node.kubernetes.io/cpu-cpuid.AVX2
+                    operator: In
+                    values:
+                      - "true"
+                  - key: feature.node.kubernetes.io/cpu-cpuid.FMA3
+                    operator: In
+                    values:
+                      - "true"
+
+      tolerations:
+        - key: nautilus.io/reservation
+          operator: Equal
+          value: csu-tide
+          effect: NoSchedule
+
+      containers:
+        - name: orbit
+          image: ghcr.io/roualdes/orbit:tide
+          imagePullPolicy: Always
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+
+          # orbit-experiment is single-threaded (chains run in turn); peak
+          # memory measured locally is under 50 MB on the tier 1 models. A
+          # job's files sit in /app/orbit/output until uploaded at its end:
+          # metrics are kB, saved chains about 8 bytes x draws x (parameters
+          # + 10) x chains x replications.
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+              ephemeral-storage: 2Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+              ephemeral-storage: 2Gi
+
+          env:
+            - name: TIDE_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: orbit-s3
+                  key: access-key
+
+            - name: TIDE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: orbit-s3
+                  key: secret-key
+
+            - name: S3_PREFIX
+              valueFrom:
+                configMapKeyRef:
+                  name: orbit-job-config
+                  key: s3-prefix
+
+            - name: JOB_COMPLETION_INDEX
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['batch.kubernetes.io/job-completion-index']
+
+          # --s3-endpoint defaults to TIDE's in-cluster gateway
+          # (rook-ceph-rgw-tide.rook-tide, plain HTTP), as klhr uses.
+          args:
+            - --config
+            - /config/jobs.json
+            - --index
+            - "$(JOB_COMPLETION_INDEX)"
+            - --output-dir
+            - /app/orbit/output
+            - --s3-bucket
+            - csuc-roualdes-tide-s3
+            - --s3-prefix
+            - "$(S3_PREFIX)"
+
+          volumeMounts:
+            - name: job-config
+              mountPath: /config
+              readOnly: true
+
+            - name: scratch
+              mountPath: /app/orbit/output
+
+      volumes:
+        - name: job-config
+          configMap:
+            name: orbit-job-config
+            items:
+              - key: jobs.json
+                path: jobs.json
+
+        - name: scratch
+          emptyDir:
+            sizeLimit: 2Gi

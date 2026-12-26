@@ -1,0 +1,38 @@
+[
+ {
+  "model_name": "rosenbrock",
+  "warmup": 1000,
+  "total_grads": 170000,
+  "min_draws": 100,
+  "chains": 4,
+  "replications": 100,
+  "sampler": "stan",
+  "label": "stan-w1000",
+  "seed": 5000,
+  "save_chains": false
+ },
+ {
+  "model_name": "garch",
+  "warmup": 1000,
+  "total_grads": 22000,
+  "min_draws": 100,
+  "chains": 4,
+  "replications": 100,
+  "sampler": "stan",
+  "label": "stan-w1000",
+  "seed": 5010,
+  "save_chains": false
+ },
+ {
+  "model_name": "arma11",
+  "warmup": 1000,
+  "total_grads": 18000,
+  "min_draws": 100,
+  "chains": 4,
+  "replications": 100,
+  "sampler": "stan",
+  "label": "stan-w1000",
+  "seed": 5020,
+  "save_chains": false
+ }
+]

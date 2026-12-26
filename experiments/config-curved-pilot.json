@@ -1,0 +1,35 @@
+[
+ {
+  "model_name": "rosenbrock",
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 4000,
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 3,
+  "save_chains": false
+ },
+ {
+  "model_name": "garch",
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 4001,
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 3,
+  "save_chains": false
+ },
+ {
+  "model_name": "arma11",
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 4002,
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 3,
+  "save_chains": false
+ }
+]

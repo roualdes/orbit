@@ -1,0 +1,37 @@
+{
+ "chains": 8,
+ "divergences": 0,
+ "draws_per_chain": 125000,
+ "ess_bulk": [
+  335373.23321400787
+ ],
+ "ess_mean": [
+  340170.5336667094
+ ],
+ "ess_sq": [
+  259905.01884152953
+ ],
+ "ess_tail": [
+  331068.84243536385
+ ],
+ "max_depth_hits": 0,
+ "mean": [
+  0.5000221047262693
+ ],
+ "model": "Rate_1_data-Rate_1_model",
+ "names": [
+  "theta"
+ ],
+ "rhat": [
+  1.000022547756457
+ ],
+ "sd": [
+  0.1387493380162371
+ ],
+ "sd_sq": [
+  0.02442402537760492
+ ],
+ "source": "Stan NUTS (rhmc::Stan), 8 chains x 125000 draws, warmup 2000, target_accept 0.9",
+ "total_grads": 3420197,
+ "total_seconds": 5.160706000999999
+}

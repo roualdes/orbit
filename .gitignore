@@ -1,0 +1,29 @@
+# C++ build
+build/
+build-s3/
+install/
+compile_commands.json
+.cache/
+
+# Stan: keep sources and data, ignore BridgeStan build products
+stan/*
+!stan/*.stan
+# !stan/*.json
+
+# Experiment output
+output/
+experiments/output/
+*.h5
+
+# Python
+__pycache__/
+*.py[codz]
+.venv/
+.ipynb_checkpoints
+
+# Misc
+.DS_Store
+*.out
+
+# posteriordb files (extracted from stan-dev/posteriordb, see posteriordb/COMMIT)
+posteriordb/
