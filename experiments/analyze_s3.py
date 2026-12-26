@@ -11,7 +11,11 @@ usual variables); the endpoint and bucket from TIDE_ENDPOINT and TIDE_BUCKET.
 
 Usage:
   python3 experiments/analyze_s3.py --prefix orbit/<run> [--jobs jobs.json]
-      [--work-dir DIR] [--no-upload] [--baseline stan-w1000] [--rhat-cut 1.05]
+      [--work-dir DIR] [--no-upload] [--baseline LABEL] [--rhat-cut 1.05]
+
+Error metrics for models run without a reference come from the reference/
+files baked into the analysis image (see overview.py), so rebuild it after
+adding references.
 """
 import argparse
 import json
@@ -47,8 +51,9 @@ def download_metrics(client, bucket, prefix, work_dir):
 
 def overview(work_dir, args, converged):
     cmd = [sys.executable, os.path.join(HERE, "overview.py"), work_dir,
-           "--markdown", "--baseline", args.baseline,
-           "--rhat-cut", str(args.rhat_cut)]
+           "--markdown", "--rhat-cut", str(args.rhat_cut)]
+    if args.baseline:
+        cmd += ["--baseline", args.baseline]
     if converged:
         cmd.append("--converged")
     return subprocess.run(cmd, check=True, capture_output=True,
@@ -65,7 +70,8 @@ def main():
     ap.add_argument("--work-dir", help="keep the downloaded metrics here")
     ap.add_argument("--no-upload", action="store_true",
                     help="print the summary only")
-    ap.add_argument("--baseline", default="stan-w1000")
+    ap.add_argument("--baseline", default=None,
+                    help="default: overview.py's (stan-w1000, else stan-default)")
     ap.add_argument("--rhat-cut", type=float, default=1.05)
     args = ap.parse_args()
     for name in ("prefix", "bucket", "endpoint"):

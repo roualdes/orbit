@@ -28,3 +28,5 @@ __pycache__/
 
 # posteriordb files (extracted from stan-dev/posteriordb, see posteriordb/COMMIT)
 posteriordb/
+
+steps.org

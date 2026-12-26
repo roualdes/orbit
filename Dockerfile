@@ -45,7 +45,10 @@ RUN git clone \
 # (Lotka-Volterra) need, and orbit uses only gradients.
 COPY stan/*.stan stan/*.json /app/orbit/stan/
 
+# BridgeStan's Makefile reads make/local if it exists; the directory is not
+# in the repository.
 RUN set -eux; \
+    mkdir -p /app/bridgestan/make; \
     echo "CXXFLAGS += -march=${MARCH}" > /app/bridgestan/make/local; \
     targets=""; \
     for f in /app/orbit/stan/*.stan; do \

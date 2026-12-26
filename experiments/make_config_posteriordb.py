@@ -4,6 +4,18 @@ Step 1 writes experiments/config-posteriordb-pilot.json: Stan with its
 defaults (1,000 warmup and 1,000 sampling iterations, 4 chains) on each
 model, a few replications, to measure what a default Stan run costs.
 
+Step 1 on TIDE (tide-pilot) writes experiments/config-<set>-pilot-tide.json
+instead: both arms with Stan's defaults and no gradient budget (Orbit at
+the same iterations, warmup and chains, with the hybrid's settings),
+labelled stan-default and apogee-hybrid-default, --reps replications per
+model and arm, one replication per job. No timings exist yet to size jobs
+by, and one replication per job bounds what an eviction costs. Jobs are in
+replication-major order, so the first replication of every model and arm
+finishes first. Each job saves its per-parameter draw moments
+(save_moments), so error metrics can be computed once reference moments
+exist (experiments/overview.py does). Its stan-default arm is also the
+pilot for the later steps.
+
 Step 2 reads the pilot's output and writes two budget-mode configs, with each
 model's budget per chain set to the median gradients per chain of the default
 Stan run, so both arms have the same cost:
@@ -49,7 +61,10 @@ Usage (from the project root):
   python3 experiments/make_config_posteriordb.py config output/posteriordb-pilot
   python3 experiments/make_config_posteriordb.py tide output/posteriordb-pilot
   python3 experiments/make_config_posteriordb.py references output/posteriordb-pilot
-Other model sets: --set curved or --set fisher before the step.
+  python3 experiments/make_config_posteriordb.py --set fisher tide-pilot
+Other model sets: --set curved or --set fisher before the step. The later
+steps read only the pilot's stan-default jobs, pooled over jobs, so the
+TIDE pilot's output works as <pilot-dir>.
 """
 import argparse
 import glob
@@ -108,10 +123,16 @@ def config_path(args, name):
     return f"experiments/config-{args.set}-{name}.json"
 
 
-def write(path, jobs):
+def write(path, jobs, compact=False):
+    """Write jobs as JSON; compact puts one job per line, for large TIDE
+    configs (a ConfigMap holds at most 1 MiB)."""
     with open(path, "w") as f:
-        json.dump(jobs, f, indent=1)
-        f.write("\n")
+        if compact:
+            f.write("[\n" + ",\n".join(json.dumps(j, separators=(",", ":"))
+                                       for j in jobs) + "\n]\n")
+        else:
+            json.dump(jobs, f, indent=1)
+            f.write("\n")
     print(f"wrote {path}: {len(jobs)} jobs")
 
 
@@ -125,19 +146,30 @@ def pilot(args):
           jobs)
 
 
+PILOT_LABEL = "stan-default"
+
+
+def read_pilot(pilot_dir):
+    """Per model: the pilot's stan-default metrics files, pooled over jobs."""
+    pilots = {}
+    for path in glob.glob(os.path.join(pilot_dir, "*", "*_metrics.json")):
+        with open(path) as f:
+            d = json.load(f)
+        if d["label"] == PILOT_LABEL:
+            pilots.setdefault(d["config"]["model_name"], []).append(d)
+    return pilots
+
+
 def pilot_costs(args):
     """Per model: (budget in gradients per chain, pilot seconds per rep)."""
     costs = {}
-    for path in glob.glob(os.path.join(args.pilot_dir, "*", "*_metrics.json")):
-        with open(path) as f:
-            d = json.load(f)
-        reps = d["replications"]
+    for model, files in read_pilot(args.pilot_dir).items():
+        reps = [r for d in files for r in d["replications"]]
         grads = statistics.median(r["total_grads"] for r in reps) / CHAINS
         seconds = statistics.median(r["total_seconds"] for r in reps)
         # Round the budget up to two significant figures.
         scale = 10 ** max(0, math.floor(math.log10(grads)) - 1)
-        costs[d["config"]["model_name"]] = (
-            int(math.ceil(grads / scale) * scale), seconds)
+        costs[model] = (int(math.ceil(grads / scale) * scale), seconds)
     models = SETS[args.set]
     missing = [m for m in models if m not in costs]
     if missing:
@@ -152,6 +184,24 @@ def make_job(model, budget, reps, sampler, label, seed, extra):
            "save_chains": False}
     job.update(extra)
     return job
+
+
+def tide_pilot(args):
+    """Both arms at Stan's defaults, no budget, one replication per job."""
+    jobs = []
+    for j in range(args.reps):
+        for i, model in enumerate(SETS[args.set]):
+            for k, (sampler, label, extra) in enumerate(
+                    [("stan", "stan-default", {}),
+                     ("apogee", "apogee-hybrid-default", HYBRID)]):
+                job = {"model_name": model, "sampler": sampler, "label": label,
+                       "seed": 10_000_000 * (k + 1) + 1000 * i + j,
+                       "warmup": 1000, "iterations": 2000, "chains": CHAINS,
+                       "replications": 1, "save_chains": False,
+                       "save_moments": True}
+                job.update(extra)
+                jobs.append(job)
+    write(config_path(args, "pilot-tide"), jobs, compact=True)
 
 
 def config(args):
@@ -198,11 +248,7 @@ def tide(args):
 
 
 def references(args):
-    pilots = {}
-    for path in glob.glob(os.path.join(args.pilot_dir, "*", "*_metrics.json")):
-        with open(path) as f:
-            d = json.load(f)
-        pilots.setdefault(d["config"]["model_name"], []).append(d)
+    pilots = read_pilot(args.pilot_dir)
     models = [m for m in SETS[args.set]
               if args.redo or not os.path.exists(f"reference/{m}.json")]
     missing = [m for m in models if m not in pilots]
@@ -272,6 +318,9 @@ def main():
     c.add_argument("--job-minutes", type=float, default=10.0)
     c.add_argument("--min-reps", type=int, default=10)
     c.add_argument("--max-reps", type=int, default=100)
+    tp = sub.add_parser("tide-pilot")
+    tp.add_argument("--reps", type=int, default=10,
+                    help="replications per model and arm (one job each)")
     t = sub.add_parser("tide")
     t.add_argument("pilot_dir")
     t.add_argument("--reps", type=int, default=100,
@@ -298,7 +347,7 @@ def main():
     r.add_argument("--redo", action="store_true",
                    help="include models that already have a reference")
     args = ap.parse_args()
-    {"pilot": pilot, "config": config, "tide": tide,
+    {"pilot": pilot, "tide-pilot": tide_pilot, "config": config, "tide": tide,
      "references": references}[args.step](args)
 
 

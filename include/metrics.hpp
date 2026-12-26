@@ -72,6 +72,13 @@ struct Metrics {
   std::size_t argmax_abs_z_sq = 0;
   Eigen::VectorXd z_mean;  // per parameter, for pooling over replications
   Eigen::VectorXd z_sq;
+  // Per parameter, from all sampling draws pooled over chains: the mean and
+  // the second central moment mean((x - mean)^2). With a reference (mu,
+  // sigma) found later, z_mean = (draw_mean - mu) / sigma and the mean of
+  // (x - mu)^2 is draw_m2 + (draw_mean - mu)^2, so the errors above can be
+  // computed after the run (experiments/overview.py does).
+  Eigen::VectorXd draw_mean;
+  Eigen::VectorXd draw_m2;
 
   double warmup_grads = 0.0;
   double sampling_grads = 0.0;
@@ -208,6 +215,8 @@ inline Metrics compute_metrics(const std::vector<ChainRecord>& records,
   };
 
   const Eigen::Index D = static_cast<Eigen::Index>(m.parameters);
+  m.draw_mean.resize(D);
+  m.draw_m2.resize(D);
   if (reference != nullptr) {
     m.has_reference = true;
     m.z_mean.resize(D);
@@ -222,7 +231,7 @@ inline Metrics compute_metrics(const std::vector<ChainRecord>& records,
   // sequential reduction in parameter order, so results do not depend on
   // the number of threads.
   struct PerParameter {
-    double bulk, tail, mean, sd, rhat, zm, zs, rs;
+    double bulk, tail, mean, sd, rhat, zm, zs, rs, xbar, m2c;
   };
   std::vector<PerParameter> per(static_cast<std::size_t>(D));
   auto work = [&](Eigen::Index begin, Eigen::Index end) {
@@ -241,10 +250,12 @@ inline Metrics compute_metrics(const std::vector<ChainRecord>& records,
       p.sd = diagnostics::ess_sd(x);
       p.rhat = C > 1 ? diagnostics::rhat(x) : detail::nan;
       p.zm = p.zs = p.rs = detail::nan;
+      p.xbar = x.mean();
+      p.m2c = (x.array() - p.xbar).square().mean();
       if (reference != nullptr) {
         const double mu = reference->mean(d);
         const double sigma = reference->sd(d);
-        const double mean = x.mean();
+        const double mean = p.xbar;
         const double sd = std::sqrt((x.array() - mean).square().sum() /
                                     static_cast<double>(x.size() - 1));
         const double m2 = (x.array() - mu).square().mean();
@@ -279,6 +290,8 @@ inline Metrics compute_metrics(const std::vector<ChainRecord>& records,
     track_min(p.tail, ud, m.min_ess_tail, m.argmin_ess_tail);
     track_min(p.mean, ud, m.min_ess_mean, m.argmin_ess_mean);
     track_min(p.sd, ud, m.min_ess_sd, m.argmin_ess_sd);
+    m.draw_mean(d) = p.xbar;
+    m.draw_m2(d) = p.m2c;
     inv_ess_mean += 1.0 / p.mean;
     inv_ess_sd += 1.0 / p.sd;
     if (C > 1) {

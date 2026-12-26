@@ -1,0 +1,101 @@
+[
+ {
+  "model_name": "Rate_1_data-Rate_1_model",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6000
+ },
+ {
+  "model_name": "sblri-blr",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6010
+ },
+ {
+  "model_name": "sblrc-blr",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6020
+ },
+ {
+  "model_name": "eight_schools-eight_schools_noncentered",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6030
+ },
+ {
+  "model_name": "arK-arK",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6040
+ },
+ {
+  "model_name": "gp_pois_regr-gp_pois_regr",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6050
+ },
+ {
+  "model_name": "low_dim_gauss_mix-low_dim_gauss_mix",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6060
+ },
+ {
+  "model_name": "earnings-logearn_interaction",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6070
+ },
+ {
+  "model_name": "hudson_lynx_hare-lotka_volterra",
+  "warmup": 1000,
+  "iterations": 2000,
+  "chains": 4,
+  "replications": 10,
+  "save_chains": false,
+  "sampler": "stan",
+  "label": "stan-default",
+  "seed": 6080
+ }
+]

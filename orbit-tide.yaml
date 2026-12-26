@@ -6,12 +6,18 @@
 #
 # Per run (K = kubectl --context nautilus -n csuchico-roualdes):
 #   python3 experiments/make_config_posteriordb.py --set <set> tide <pilot-dir>
+#     (or --set <set> tide-pilot, which writes config-<set>-pilot-tide.json)
+#   K delete job orbit-tide --ignore-not-found
+#   K delete configmap orbit-job-config --ignore-not-found
 #   K create configmap orbit-job-config \
 #     --from-file=jobs.json=experiments/config-<set>-tide.json \
-#     --from-literal=s3-prefix=orbit/<new-run-name> \
-#     --dry-run=client -o yaml | K apply -f -
+#     --from-literal=s3-prefix=orbit/<new-run-name>
 #   set completions below to `jq length experiments/config-<set>-tide.json`
 #   K apply -f orbit-tide.yaml
+# Delete the old job first: pods it has yet to start would mount the new
+# jobs.json. The ConfigMap is created, not applied, because kubectl apply
+# copies it into an annotation, which may hold only 256 kB (the ConfigMap
+# itself holds 1 MiB; the fisher pilot's jobs.json is about 660 kB).
 # A new s3-prefix for every run keeps runs from overwriting each other. The
 # secret orbit-s3 holds the keys access-key and secret-key, as klhr-s3 does.
 
@@ -23,7 +29,7 @@ metadata:
     app.kubernetes.io/name: orbit
 spec:
   completionMode: Indexed
-  completions: 114                    # = jq length of the jobs file
+  completions: 2280                   # = jq length of the jobs file
   parallelism: 32
   backoffLimitPerIndex: 3
   activeDeadlineSeconds: 604800

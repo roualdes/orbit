@@ -241,6 +241,10 @@ int main(int argc, char** argv) {
   // Write every chain's traces to HDF5 (large for big models); metrics and
   // the summary are always written.
   const bool save_chains = get_or(cfg, "save_chains", true);
+  // Write each replication's per-parameter draw means and second central
+  // moments to the metrics JSON, so error metrics can be computed later
+  // against a reference made after the run.
+  const bool save_moments = get_or(cfg, "save_moments", false);
 
   const std::string label = get_or(
     cfg, "label",
@@ -339,6 +343,10 @@ int main(int argc, char** argv) {
     for (const auto& [name, value] : m.table()) {
       mgroup.createAttribute(name, value);
       row[name] = finite(value);
+    }
+    if (save_moments) {
+      row["draw_mean"] = std::vector<double>(m.draw_mean.begin(), m.draw_mean.end());
+      row["draw_m2"] = std::vector<double>(m.draw_m2.begin(), m.draw_m2.end());
     }
     summary["replications"].push_back(row);
     std::cout << std::format(

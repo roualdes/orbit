@@ -109,7 +109,10 @@ Experiment job keys: `model_name`, `sampler` (`stan` or `apogee`), `seed`,
 (default 4), `replications` (default 1; each is a fresh set of chains),
 `target_accept`, `label` (names the output; defaults to `stan` or
 `apogee-<anchor>-<move>-K<segments>`), and `save_chains` (default true; false
-skips writing per-chain traces, which are large for big models). For
+skips writing per-chain traces, which are large for big models), and
+`save_moments` (default false; true writes each replication's
+per-parameter draw means and second central moments to the metrics JSON,
+for error metrics against a reference made later). For
 `apogee` also `segments`, `anchor` (`radial` or `potential`), `move`
 (`multinomial`, `antithetic` or `shift`, default `shift`), `warmup_anchor`
 (`tracking`, the default, or `metric_mean`), `shift_min`, `max_length` (the
@@ -268,12 +271,26 @@ python3 experiments/summarize.py output/stan-w1000 output/apogee-hybrid
 ```
 
 `overview.py` gives one table across models: each arm's pooled
-error-implied ESS of the mean and of the second moment as a ratio to
-`stan-w1000`, with bootstrap intervals, and stuck replications (max R-hat
-over 1.05). `summarize.py` prints, per model, the median and 95% range over
+error-implied ESS of the mean and of the second moment as a ratio per
+gradient to the Stan baseline (`stan-w1000`, else `stan-default`), with
+bootstrap intervals, stuck replications (max R-hat over 1.05), and each
+arm's geometric mean over models. Per gradient divides each arm's pooled
+ESS by its mean total gradients, so runs without a budget compare fairly;
+models without reference moments fall back to estimated ESS (marked
+`est`). `summarize.py` prints, per model, the median and 95% range over
 replications of every metric, and each arm's ratio of medians to the
 baseline with bootstrap intervals (`--markdown` for Markdown tables,
 `--metrics` to choose rows).
+
+Without a budget (2026-12-26): Stan's defaults (`stan-default`) against the
+hybrid at the same 1,000 + 1,000 iterations (`apogee-hybrid-default`), 10
+replications on nine tier 1 models (all but `diamonds` and `mcycle_gp`;
+`experiments/config-stan-default.json` and `config-apogee-default.json`,
+output in `output/stan-default` and `output/apogee-default`). The hybrid
+spent 0.81–1.37x Stan's gradients; per gradient its error-implied ESS had a
+geometric mean of 2.27x Stan's for the mean (lowest 0.76,
+`low_dim_gauss_mix`) and 1.25x for the second moment (lowest 0.47 on
+`Rate_1`, interval up to 1.26). One stuck replication per arm.
 
 ### The `fisher` set on TIDE
 
@@ -285,9 +302,15 @@ models and data are copied unchanged from `posteriordb/` into `stan/`.
 Reference moments for the 105 not in tier 1 are too costly for one machine,
 so they run on TIDE, after a pilot that also sizes the comparison:
 
-1. Pilot: `python3 experiments/make_config_posteriordb.py --set fisher pilot`,
-   then run `experiments/config-fisher-pilot.json` with `orbit-tide.yaml`
-   and copy its metrics home with rclone (commands in the manifest).
+1. Pilot: `python3 experiments/make_config_posteriordb.py --set fisher
+   tide-pilot` writes `experiments/config-fisher-pilot-tide.json`: both
+   arms at Stan's defaults without a budget, 10 replications per model and
+   arm, one per job (2,280 jobs). Run it with `orbit-tide.yaml` (an image
+   built after `save_moments` was added) and copy its metrics home with
+   rclone. Jobs save per-parameter draw moments, so `overview.py` computes
+   error metrics once `reference/<model>.json` exists; until then it reports
+   estimated ESS. Its `stan-default` jobs are the pilot for steps 2 and 3
+   (`--set fisher pilot` is the older Stan-only pilot).
 2. References: `python3 experiments/make_config_posteriordb.py --set fisher
    references <pilot-dir>` writes `experiments/config-fisher-references.json`
    (the step's docstring says how chains are sized and thinned); run it with
